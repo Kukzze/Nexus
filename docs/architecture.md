@@ -622,7 +622,7 @@ The Convex database schema defines 5 document tables: `projects`, `files`, `conv
 - **Important Fields:**
   - `projectId` (`v.id("projects")`): Reference to the parent project workspace.
   - `parentId` (*optional* `v.id("files")`): Reference to parent directory folder node; `undefined` indicates a root-level workspace file or folder.
-  - `name` (`v.string()`): Filename or directory name (must be unique among siblings sharing the same `parentId`).
+  - `name` (`v.string()`): Filename or directory name. Must be one safe path segment (checked by `getFileNameError` in [`convex/fileNames.ts`](../convex/fileNames.ts)) and unique among siblings sharing the same `parentId`.
   - `type` (`v.union("file", "folder")`): Discriminator indicating whether the node is a directory or a file.
   - `content` (*optional* `v.string()`): UTF-8 text content (populated for text files only; absent for binary files and folders).
   - `storageId` (*optional* `v.id("_storage")`): Reference to Convex binary storage file (populated for binary files only; absent for text files and folders).
@@ -1314,7 +1314,7 @@ tools: [
   - Query: `api.system.getFileById` (if `parentId` is non-empty, verifies folder exists and is `type === "folder"`).
   - Mutation: `api.system.createFiles` (batch inserts documents and checks for sibling collisions).
 - **Behavior & Errors:**
-  - Non-atomic per file: returns partial results array if some files fail (e.g. naming collisions) while others succeed.
+  - Non-atomic per file: returns partial results array if some files fail (e.g. naming collisions or invalid names) while others succeed.
 - **Tracking:** Wrapped in `runTrackedTool`. Tracks created file paths in `filePaths`.
 
 #### 5. `createFolder`

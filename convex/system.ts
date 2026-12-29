@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { mutation, query } from "./_generated/server";
+import { getFileNameError } from "./fileNames";
 
 const validateInternalKey = (key: string) => {
   const internalKey = process.env.NEXUS_CONVEX_INTERNAL_KEY;
@@ -268,6 +269,10 @@ export const createFile = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
 
+    const nameError = getFileNameError(args.name);
+
+    if (nameError) throw new Error(nameError);
+
     const files = await ctx.db
       .query("files")
       .withIndex("by_project_parent", (q) =>
@@ -317,9 +322,16 @@ export const createFiles = mutation({
       )
       .collect();
 
-    const results: { name: string; fileId: string; error?: string }[] = [];
+    const results: { name: string; fileId?: string; error?: string }[] = [];
 
     for (const file of args.files) {
+      const nameError = getFileNameError(file.name);
+
+      if (nameError) {
+        results.push({ name: file.name, error: nameError });
+        continue;
+      }
+
       const existing = existingFiles.find(
         (f) => f.name === file.name,
       );
@@ -359,6 +371,10 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+
+    const nameError = getFileNameError(args.name);
+
+    if (nameError) throw new Error(nameError);
 
     const files = await ctx.db
       .query("files")
@@ -401,6 +417,10 @@ export const renameFile = mutation({
     if (!file) {
       throw new Error("File not found");
     }
+
+    const nameError = getFileNameError(args.newName);
+
+    if (nameError) throw new Error(nameError);
 
     const siblings = await ctx.db
       .query("files")
@@ -519,6 +539,10 @@ export const createBinaryFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+
+    const nameError = getFileNameError(args.name);
+
+    if (nameError) throw new Error(nameError);
 
     const files = await ctx.db
       .query("files")
