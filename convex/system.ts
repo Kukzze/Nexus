@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import { releaseStorage } from "./storage";
 import { mutation, query } from "./_generated/server";
 
 const validateInternalKey = (key: string) => {
@@ -463,7 +464,7 @@ export const deleteFile = mutation({
       }
 
       // Delete storage file if it exists
-      if (item.storageId) await ctx.storage.delete(item.storageId);
+      if (item.storageId) await releaseStorage(ctx, item.storageId, fileId);
 
       // Delete the file/folder itself
       await ctx.db.delete(fileId);
@@ -490,7 +491,7 @@ export const cleanup = mutation({
 
     for (const file of files) {
       // Delete storage file if it exists
-      if (file.storageId) await ctx.storage.delete(file.storageId);
+      if (file.storageId) await releaseStorage(ctx, file.storageId, file._id);
 
       await ctx.db.delete(file._id);
     }

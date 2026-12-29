@@ -1,6 +1,8 @@
+import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { verifyAuth } from "./auth";
+import { releaseStorage } from "./storage";
 
 export const updateSettings = mutation({
   args: {
@@ -165,34 +167,18 @@ export const deleteProject = mutation({
       .collect();
 
     for (const file of files) {
-      if (file.storageId) {
-        try {
-          await ctx.storage.delete(file.storageId);
-        } catch (error) {
-          const errorMessage =
-            error instanceof Error ? error.message : String(error);
-          // Only treat known "not found" / 404 storage errors as benign idempotency cases
-          const isNotFoundError =
-            errorMessage.toLowerCase().includes("not found") ||
-            errorMessage.includes("404");
-
-          if (!isNotFoundError) {
-            // Re-throw genuine storage failures to prevent leaving orphaned storage objects
-            throw new Error(
-              `Failed to delete storage file ${file.storageId} for file ${file._id}: ${errorMessage}`,
-            );
-          }
-          console.warn(
-            `Storage file ${file.storageId} for file ${file._id} already removed or not found:`,
-            errorMessage,
-          );
-        }
-      }
+      if (file.storageId) await releaseStorage(ctx, file.storageId, file._id);
       await ctx.db.delete("files", file._id);
     }
 
     // 4. Delete the project record
     await ctx.db.delete("projects", args.id);
+
+    // 5. All checkpoints together can be too large for this transaction. Without
+    // the project nobody can reach them, so they are deleted in the background.
+    await ctx.scheduler.runAfter(0, internal.checkpoints.purge, {
+      projectId: args.id,
+    });
 
     return { success: true };
   },

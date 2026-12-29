@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { Doc, Id } from "./_generated/dataModel";
+import { releaseStorage } from "./storage";
 
 export const getFiles = query({
   args: { projectId: v.id("projects") },
@@ -289,7 +290,7 @@ export const deleteFile = mutation({
         deletedFileIds.push(fileId);
       }
 
-      if (item.storageId) await ctx.storage.delete(item.storageId);
+      if (item.storageId) await releaseStorage(ctx, item.storageId, fileId);
 
       await ctx.db.delete("files", fileId);
     };

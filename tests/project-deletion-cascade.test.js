@@ -30,8 +30,8 @@ function resetDb() {
   deletedStorageIds = [];
 }
 
-function loadConvexProjectsModule() {
-  const fullPath = path.resolve(process.cwd(), "convex/projects.ts");
+function loadConvexModule(fileName) {
+  const fullPath = path.resolve(process.cwd(), "convex", fileName);
   const tsCode = fs.readFileSync(fullPath, "utf-8");
   const transpiled = ts.transpileModule(tsCode, {
     compilerOptions: {
@@ -50,6 +50,10 @@ function loadConvexProjectsModule() {
         query: (config) => config,
       };
     }
+    if (id === "./_generated/api") {
+      return { internal: { checkpoints: { purge: "checkpoints:purge" } } };
+    }
+    if (id === "./storage") return loadConvexModule("storage.ts");
     if (id === "convex/values") {
       return {
         v: {
@@ -58,6 +62,7 @@ function loadConvexProjectsModule() {
           number: () => ({ type: "number" }),
           optional: (inner) => ({ type: "optional", inner }),
           object: (fields) => ({ type: "object", fields }),
+          record: (keys, values) => ({ type: "record", keys, values }),
           union: (...types) => ({ type: "union", types }),
           literal: (val) => ({ type: "literal", val }),
         },
@@ -93,6 +98,9 @@ function createMockCtx() {
         mockStorage.delete(storageId);
         deletedStorageIds.push(storageId);
       },
+    },
+    scheduler: {
+      runAfter: async () => {},
     },
     db: {
       get: async (tableOrId, maybeId) => {
@@ -168,7 +176,7 @@ describe("Issue #7 - Project Deletion & Cascade Cleanup Tests", () => {
 
   beforeEach(() => {
     resetDb();
-    projectsModule = loadConvexProjectsModule();
+    projectsModule = loadConvexModule("projects.ts");
   });
 
   test("1. Authenticated project owner can delete their project", async () => {
