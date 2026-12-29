@@ -23,9 +23,7 @@ vi.mock("ai", () => ({
 }));
 
 vi.mock("@/lib/firecrawl", () => ({
-  firecrawl: {
-    scrape: vi.fn(async () => ({ markdown: "" })),
-  },
+  getFirecrawl: () => null,
 }));
 
 import { POST } from "@/app/api/quick-edit/route";

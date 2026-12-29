@@ -4,7 +4,12 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { openai } from "@ai-sdk/openai";
 
-import { firecrawl } from "@/lib/firecrawl";
+import { getFirecrawl } from "@/lib/firecrawl";
+
+// The editor gives up on a quick edit after 30 seconds. For a page that never
+// answers, the SDK waits this long plus 5 seconds, so 10 seconds are left for
+// the edit itself.
+const SCRAPE_TIMEOUT_MS = 15_000;
 
 export const quickEditSchema = z.object({
   editedCode: z
@@ -67,14 +72,16 @@ export async function POST(request: Request) {
     }
 
     const urls: string[] = instruction.match(URL_REGEX) || [];
+    const firecrawl = urls.length > 0 ? getFirecrawl() : null;
     let documentationContext = "";
 
-    if (urls.length > 0) {
+    if (firecrawl) {
       const scrapedResults = await Promise.all(
         urls.map(async (url) => {
           try {
             const result = await firecrawl.scrape(url, {
               formats: ["markdown"],
+              timeout: SCRAPE_TIMEOUT_MS,
             });
 
             if (result.markdown) {
