@@ -1,8 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { PencilIcon, CheckIcon, XIcon, Loader2Icon, Trash2Icon } from "lucide-react";
+import {
+  PencilIcon,
+  CheckIcon,
+  XIcon,
+  XCircleIcon,
+  Loader2Icon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -54,6 +61,7 @@ export const PastConversationsDialog = ({
   const deleteConversation = useDeleteConversation();
 
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [editingId, setEditingId] = useState<Id<"conversations"> | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [isRenaming, setIsRenaming] = useState(false);
@@ -66,6 +74,11 @@ export const PastConversationsDialog = ({
   const handleSelect = (conversationId: Id<"conversations">) => {
     onSelect(conversationId);
     onOpenChange(false);
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery("");
+    searchInputRef.current?.focus();
   };
 
   const handleStartRename = (
@@ -173,11 +186,33 @@ export const PastConversationsDialog = ({
         title="Past Conversations"
         description="Search and select a past conversation"
       >
-        <CommandInput
-          placeholder="Search conversations..."
-          value={searchQuery}
-          onValueChange={setSearchQuery}
-        />
+        <div className="relative">
+          <CommandInput
+            ref={searchInputRef}
+            placeholder="Search conversations..."
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            className="pr-14"
+          />
+          {searchQuery && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Clear conversation search"
+              title="Clear conversation search"
+              className="absolute top-3 right-10 text-muted-foreground hover:text-foreground"
+              onClick={handleClearSearch}
+              onKeyDown={(e) => {
+                // Otherwise the command menu takes Enter and opens the
+                // highlighted conversation instead.
+                if (e.key === "Enter") e.stopPropagation();
+              }}
+            >
+              <XCircleIcon className="size-3.5" />
+            </Button>
+          )}
+        </div>
         <CommandList>
           <CommandEmpty>No conversations found.</CommandEmpty>
           <CommandGroup heading="Conversations">
