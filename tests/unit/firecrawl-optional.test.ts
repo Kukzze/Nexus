@@ -15,6 +15,7 @@ vi.mock("@mendable/firecrawl-js", async (importOriginal) => {
     default: class extends Firecrawl {
       constructor(options: { apiKey?: string | null }) {
         super(options);
+        // A test can make this throw, to stand for a key that the SDK refuses.
         created(options);
       }
 
@@ -162,6 +163,60 @@ describe.each(NOT_CONFIGURED)("when the key is %s", (_, key) => {
   });
 });
 
+describe("when the SDK refuses the configured key", () => {
+  let logged: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    setKey(API_KEY);
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    created.mockImplementation(() => {
+      throw new Error("Invalid API key");
+    });
+  });
+
+  afterEach(() => {
+    logged.mockRestore();
+    created.mockReset();
+  });
+
+  it("returns null, says why in the log and keeps the key out of it", async () => {
+    const { getFirecrawl } = await import("@/lib/firecrawl");
+
+    expect(getFirecrawl()).toBeNull();
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(String(logged.mock.calls[0])).toContain("Invalid API key");
+    expect(String(logged.mock.calls[0])).not.toContain(API_KEY);
+  });
+
+  it("tries again on the next call", async () => {
+    const { getFirecrawl } = await import("@/lib/firecrawl");
+    expect(getFirecrawl()).toBeNull();
+
+    created.mockReset();
+    const client = getFirecrawl();
+
+    expect(client).not.toBeNull();
+    expect(getFirecrawl()).toBe(client);
+  });
+
+  it("still edits code when the instruction has a URL", async () => {
+    const response = await quickEdit(`follow ${DOCS_URL}`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ editedCode: "const x = 2;" });
+    expect(sentPrompt()).not.toContain("<documentation>");
+    expect(scrape).not.toHaveBeenCalled();
+  });
+
+  it("keeps the scrapeUrls tool and demoGenerate going", async () => {
+    expect(await scrapeUrls([DOCS_URL])).toContain("URL scraping is not configured");
+
+    const prompt = `summarize ${DOCS_URL}`;
+    await runDemoGenerate(prompt);
+    expect(sentPrompt()).toBe(prompt);
+  });
+});
+
 describe("when a key is configured", () => {
   beforeEach(() => setKey(API_KEY));
 
@@ -199,6 +254,18 @@ describe("when a key is configured", () => {
 
   it("still edits when the only page fails", async () => {
     const response = await quickEdit(`follow ${BROKEN_URL}`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ editedCode: "const x = 2;" });
+    expect(sentPrompt()).not.toContain("<documentation>");
+  });
+
+  it("still edits when the client throws before it sends anything", async () => {
+    scrape.mockImplementation(() => {
+      throw new TypeError("client is broken");
+    });
+
+    const response = await quickEdit(`follow ${DOCS_URL}`);
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ editedCode: "const x = 2;" });

@@ -6,10 +6,12 @@ const PLACEHOLDER_API_KEY = "fc-replace_with_your_firecrawl_api_key";
 let client: Firecrawl | null = null;
 
 /**
- * Returns the Firecrawl client, or null when no API key is configured.
+ * Returns the Firecrawl client, or null when there is none: no API key is
+ * configured, or the SDK refuses to create a client with it.
  *
  * The client is created on first use and not on import, because its constructor
- * throws without a key and that would take down every module that imports it.
+ * can throw and that would take down every module that imports it. A failure is
+ * not remembered, so the next call tries again.
  */
 export const getFirecrawl = (): Firecrawl | null => {
   if (client) {
@@ -22,7 +24,11 @@ export const getFirecrawl = (): Firecrawl | null => {
     return null;
   }
 
-  client = new Firecrawl({ apiKey });
+  try {
+    client = new Firecrawl({ apiKey });
+  } catch (error) {
+    console.error("Failed to create the Firecrawl client:", error);
+  }
 
   return client;
 };
