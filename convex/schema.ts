@@ -184,24 +184,30 @@ export default defineSchema({
     .index("by_execution", ["executionId"])
     .index("by_tool_execution", ["toolExecutionId"]),
 
-  // Written once by checkpoints.create and never changed afterwards
-  checkpoints: defineTable({
+  presence: defineTable({
     projectId: v.id("projects"),
-    label: v.optional(v.string()),
-    fileCount: v.number(),
-    folderCount: v.number(),
-    totalBytes: v.number(), // Text and binary files together
-  }).index("by_project", ["projectId"]),
-
-  checkpointFiles: defineTable({
-    checkpointId: v.id("checkpoints"),
-    projectId: v.id("projects"),
-    path: v.string(), // From the project root, for example "src/lib/a.ts"
-    type: v.union(v.literal("file"), v.literal("folder")),
-    content: v.optional(v.string()), // Text files only
-    storageId: v.optional(v.id("_storage")), // Binary files only, shared with `files`
+    fileId: v.optional(v.id("files")),
+    sessionId: v.string(),
+    userId: v.string(),
+    displayName: v.string(),
+    color: v.string(),
+    cursor: v.optional(
+      v.object({
+        line: v.number(),
+        column: v.number(),
+        selectionFromLine: v.optional(v.number()),
+        selectionFromCol: v.optional(v.number()),
+        selectionToLine: v.optional(v.number()),
+        selectionToCol: v.optional(v.number()),
+      }),
+    ),
+    isEditing: v.optional(v.boolean()),
+    leaseExpiresAt: v.number(),
+    updatedAt: v.number(),
   })
-    .index("by_checkpoint", ["checkpointId"])
     .index("by_project", ["projectId"])
-    .index("by_storage", ["storageId"]),
+    .index("by_project_file", ["projectId", "fileId"])
+    .index("by_project_session", ["projectId", "sessionId"])
+    .index("by_project_lease", ["projectId", "leaseExpiresAt"])
+    .index("by_lease_expires", ["leaseExpiresAt"]),
 });

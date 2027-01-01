@@ -1,16 +1,18 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangleIcon, CheckIcon, MapIcon, RefreshCwIcon, SaveIcon, WrapTextIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, MapIcon, RefreshCwIcon, SaveIcon, UsersIcon, WrapTextIcon } from "lucide-react";
 
 import { useFile, useUpdateFile } from "@/features/projects/hooks/use-files";
 
 import { CodeEditor, type CursorPosition } from "./code-editor";
 import { useEditor } from "../hooks/use-editor";
 import { useEditorPreferences } from "../hooks/use-editor-preferences";
+import { useProjectPresence } from "../hooks/use-presence";
 import {
   getLanguageName,
   hasLanguageGrammar,
 } from "../extensions/language-extension";
+import { countPresentUsers } from "../extensions/remote-cursors";
 import { TopNavigation } from "./top-navigation";
 import { FileBreadcrumbs } from "./file-breadcrumbs";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -111,6 +113,18 @@ export const EditorView = ({
   const saveError = activeTabData?.saveError ?? null;
   const hasConflict = activeTabData?.hasConflict ?? false;
   const mergeConflictCount = activeTabData?.mergeConflictCount ?? 0;
+
+  const {
+    projectCollaborators,
+    fileCollaborators,
+    hasOverlappingEdit,
+    isOffline,
+  } = useProjectPresence({
+    projectId,
+    fileId: activeTabId,
+    cursor: cursorPosition,
+    isEditing: isDirty,
+  });
 
   const languageName =
     activeFile && !activeFile.storageId
@@ -292,6 +306,37 @@ export const EditorView = ({
           )}
         </div>
         <div className="flex items-center gap-2 pr-2">
+          {(isOffline || projectCollaborators.length > 0) && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="editor-presence-status"
+              className="flex items-center gap-1.5 text-xs"
+            >
+              {isOffline ? (
+                <span className="text-muted-foreground">Presence offline</span>
+              ) : (
+                <>
+                  <span className="flex items-center gap-1 text-muted-foreground">
+                    <UsersIcon className="size-3" />
+                    <span>
+                      {fileCollaborators.length > 0
+                        ? `${countPresentUsers(fileCollaborators)} on file`
+                        : `${countPresentUsers(projectCollaborators)} active`}
+                    </span>
+                  </span>
+                  {hasOverlappingEdit && (
+                    <span
+                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-500"
+                      title="Another active tab or collaborator is editing this file"
+                    >
+                      Concurrent edit
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           <Button
             variant="ghost"
             size="xs"
@@ -420,7 +465,7 @@ export const EditorView = ({
             initialValue={editorValue}
             lineWrapping={lineWrapping}
             minimapEnabled={minimapEnabled}
-            readOnly={!canEdit}
+            remoteCursors={fileCollaborators}
             onChange={handleBufferChange}
             onSave={handleManualSave}
             conversationId={conversationId}
