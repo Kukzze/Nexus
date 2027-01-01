@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { Id } from "../../../../convex/_generated/dataModel";
+import { hasConflictMarkers, threeWayMerge } from "../utils/three-way-merge";
 
 export interface TabData {
   buffer: string;
@@ -12,6 +13,17 @@ export interface TabData {
   remoteContent: string | null;
   remoteUpdatedAt?: number;
   hasConflict: boolean;
+  /** Three-way merge of local buffer vs remote content using savedContent as base. */
+  mergedContent: string | null;
+  /** Number of overlapping regions that could not be auto-merged. */
+  mergeConflictCount: number;
+  /**
+   * True once a three-way merge has been applied to the buffer. When the merge
+   * left unresolved markers, the conflict stays until the user removes them and
+   * saves; this flag lets that save clear the conflict while an unrelated
+   * conflict that arrived mid-save is still preserved.
+   */
+  mergeApplied?: boolean;
 }
 
 interface TabState {
@@ -91,6 +103,10 @@ interface EditorStore {
     projectId: Id<"projects">,
     fileId: Id<"files">
   ) => void;
+  resolveConflictMerge: (
+    projectId: Id<"projects">,
+    fileId: Id<"files">
+  ) => boolean;
 }
 
 export const useEditorStore = create<EditorStore>()((set, get) => ({
@@ -146,6 +162,8 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
         remoteContent: null,
         remoteUpdatedAt: undefined,
         hasConflict: false,
+        mergedContent: null,
+        mergeConflictCount: 0,
       });
     }
 
@@ -287,6 +305,8 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
         remoteContent: null,
         remoteUpdatedAt: undefined,
         hasConflict: false,
+        mergedContent: null,
+        mergeConflictCount: 0,
       });
       tabs.set(projectId, { ...state, tabData });
       set({ tabs });
@@ -323,14 +343,20 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
         remoteContent: null,
         remoteUpdatedAt: undefined,
         hasConflict: false,
+        mergedContent: null,
+        mergeConflictCount: 0,
       });
     } else {
       const isDirty = content !== current.savedContent;
+      const merge = current.hasConflict && current.remoteContent !== null
+        ? threeWayMerge(current.savedContent, content, current.remoteContent)
+        : null;
       tabData.set(fileId, {
         ...current,
         buffer: content,
         isDirty,
         saveError: null,
+        ...(merge ? { mergedContent: merge.merged, mergeConflictCount: merge.conflictCount } : {}),
       });
     }
 
@@ -378,6 +404,15 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
 
     // Only clear isDirty if the buffer hasn't changed since saving started
     const stillMatches = current.buffer === savedContent;
+    // A conflict that arrived while this save was in flight must not be silently
+    // discarded: keep the remote revision so the user can still reconcile it.
+    // The same applies while a merged buffer still holds unresolved markers, but
+    // once the user has merged and saved a marker-free version the conflict is
+    // considered resolved and is cleared.
+    const keepConflict =
+      current.hasConflict &&
+      current.remoteContent !== null &&
+      (!current.mergeApplied || hasConflictMarkers(savedContent));
     tabData.set(fileId, {
       ...current,
       savedContent,
@@ -385,9 +420,12 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
       isDirty: !stillMatches,
       isSaving: false,
       saveError: null,
-      hasConflict: false,
-      remoteContent: null,
-      remoteUpdatedAt: undefined,
+      hasConflict: keepConflict,
+      remoteContent: keepConflict ? current.remoteContent : null,
+      remoteUpdatedAt: keepConflict ? current.remoteUpdatedAt : undefined,
+      mergedContent: keepConflict ? current.mergedContent : null,
+      mergeConflictCount: keepConflict ? current.mergeConflictCount : 0,
+      mergeApplied: keepConflict ? current.mergeApplied : false,
     });
 
     tabs.set(projectId, { ...state, tabData });
@@ -449,6 +487,8 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
         remoteContent: null,
         remoteUpdatedAt: undefined,
         hasConflict: false,
+        mergedContent: null,
+        mergeConflictCount: 0,
       });
       tabs.set(projectId, { ...state, tabData });
       set({ tabs });
@@ -511,11 +551,18 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
     }
 
     // Case 3: Local tab is dirty and remote content differs from saved content
+    // Compute a three-way merge using the saved content as the common base so
+    // non-overlapping edits can be combined and overlaps are surfaced explicitly.
+    const merge = threeWayMerge(current.savedContent, current.buffer, remoteContent);
     tabData.set(fileId, {
       ...current,
       hasConflict: true,
       remoteContent,
       remoteUpdatedAt,
+      mergedContent: merge.merged,
+      mergeConflictCount: merge.conflictCount,
+      // A fresh remote revision invalidates any merge the user already applied.
+      mergeApplied: false,
     });
     tabs.set(projectId, { ...state, tabData });
     set({ tabs });
@@ -539,6 +586,9 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
       hasConflict: false,
       remoteContent: null,
       remoteUpdatedAt: undefined,
+      mergedContent: null,
+      mergeConflictCount: 0,
+      mergeApplied: false,
     });
 
     tabs.set(projectId, { ...state, tabData });
@@ -566,9 +616,60 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
       hasConflict: false,
       remoteContent: null,
       remoteUpdatedAt: undefined,
+      mergedContent: null,
+      mergeConflictCount: 0,
+      mergeApplied: false,
     });
 
     tabs.set(projectId, { ...state, tabData });
     set({ tabs });
+  },
+
+  resolveConflictMerge: (projectId, fileId) => {
+    const tabs = new Map(get().tabs);
+    const state = tabs.get(projectId);
+    if (!state) return false;
+
+    const tabData = new Map(state.tabData);
+    const current = tabData.get(fileId);
+    if (!current || current.remoteContent === null) return false;
+
+    const merge = threeWayMerge(current.savedContent, current.buffer, current.remoteContent);
+    const merged = merge.merged;
+
+    if (!merge.clean) {
+      // Unresolved overlaps: surface the markers in the buffer, but keep the
+      // conflict banner and the remote revision so the user can finish
+      // reconciling. The conflict is only cleared by a later marker-free save.
+      tabData.set(fileId, {
+        ...current,
+        buffer: merged,
+        isDirty: merged !== current.savedContent,
+        hasConflict: true,
+        mergedContent: merged,
+        mergeConflictCount: merge.conflictCount,
+        mergeApplied: true,
+      });
+
+      tabs.set(projectId, { ...state, tabData });
+      set({ tabs });
+      return false;
+    }
+
+    tabData.set(fileId, {
+      ...current,
+      buffer: merged,
+      isDirty: merged !== current.savedContent,
+      hasConflict: false,
+      remoteContent: null,
+      remoteUpdatedAt: undefined,
+      mergedContent: null,
+      mergeConflictCount: 0,
+      mergeApplied: false,
+    });
+
+    tabs.set(projectId, { ...state, tabData });
+    set({ tabs });
+    return true;
   },
 }));
