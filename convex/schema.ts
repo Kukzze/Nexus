@@ -22,7 +22,12 @@ export default defineSchema({
         v.literal("cancelled"),
       ),
     ),
+    exportMode: v.optional(v.union(v.literal("create"), v.literal("sync"))),
     exportRepoUrl: v.optional(v.string()),
+    exportRepoOwner: v.optional(v.string()),
+    exportRepoName: v.optional(v.string()),
+    exportRepoId: v.optional(v.number()),
+    exportRepoBranch: v.optional(v.string()),
     importProgress: v.optional(
       v.object({
         status: v.union(
@@ -55,6 +60,7 @@ export default defineSchema({
         phase: v.optional(
           v.union(
             v.literal("initializing"),
+            v.literal("validating_repo"),
             v.literal("creating_blobs"),
             v.literal("creating_tree"),
             v.literal("creating_commit"),
@@ -85,6 +91,10 @@ export default defineSchema({
         envVariables: v.optional(v.record(v.string(), v.string())),
       }),
     ),
+    deletionState: v.optional(
+      v.union(v.literal("deleting"), v.literal("failed")),
+    ),
+    deletionError: v.optional(v.string()),
   }).index("by_owner", ["ownerId"]),
 
   files: defineTable({
@@ -117,6 +127,7 @@ export default defineSchema({
     projectId: v.id("projects"),
     role: v.union(v.literal("user"), v.literal("assistant")),
     content: v.string(),
+    executionId: v.optional(v.string()),
     status: v.optional(
       v.union(
         v.literal("processing"),

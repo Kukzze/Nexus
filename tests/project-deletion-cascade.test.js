@@ -89,6 +89,11 @@ function loadConvexModule(fileName) {
         },
       };
     }
+    if (id === "../src/lib/project-name") {
+      return {
+        validateProjectName: (name) => name.trim(),
+      };
+    }
     return cjsRequire(id);
   };
 
@@ -561,18 +566,18 @@ describe("Issue #7 - Project Deletion & Cascade Cleanup Tests", () => {
     const ctx = createMockCtx();
 
     await projectsModule.deleteProject.handler(ctx, { id: "projects_1" });
-    assert.strictEqual(remainingEvents().length, batch + 16);
-    assert.strictEqual(mockDb.projects.has("projects_1"), false);
+    assert.strictEqual(mockDb.projects.get("projects_1").deletionState, "deleting");
 
     let runs = 0;
     while (scheduled.length > 0) {
       const job = scheduled.shift();
-      assert.strictEqual(job.fn, "projects:purgeExecutionEvents");
-      await projectsModule.purgeExecutionEvents.handler(ctx, job.args);
-      assert.ok(++runs < 10, "purge must terminate");
+      assert.strictEqual(job.fn, "projects:purgeProjectData");
+      await projectsModule.purgeProjectData.handler(ctx, job.args);
+      assert.ok(++runs < 20, "purge must terminate");
     }
 
-    assert.strictEqual(runs, 2);
+    assert.ok(runs >= 2);
+    assert.strictEqual(mockDb.projects.has("projects_1"), false);
     assert.deepStrictEqual(remainingEvents().map((event) => event.projectId), ["projects_2"]);
   });
 

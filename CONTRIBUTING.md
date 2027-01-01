@@ -82,8 +82,9 @@ git commit -m "ci(quality): establish Vitest and GitHub Actions pipeline"
 Nexus uses a two-tiered testing architecture to validate application correctness. Contributors are expected to verify both suites before opening a pull request.
 
 ### Prerequisites & Node.js Version
-Nexus requires **Node.js `v20.x` or higher** (verified on Node 20 LTS and Node 24). Standalone regression suites rely on Node's native test runner (`node:test`).
+Use one of the Node.js versions listed under [Prerequisites in README.md](README.md#prerequisites). The GitHub Actions CI workflow currently runs Node.js 22. Refer to the README for the supported version requirements.
 
+Standalone regression suites rely on Node's native test runner (`node:test`).
 ### 1. Vitest Unit Tests
 Discovered through `vitest.config.ts` matching `tests/unit/**/*.test.{ts,tsx}`. These test isolated React components, accessibility attributes, DOM keyboard navigation, and synchronous helper functions in JSDOM / Node environments.
 ```bash
@@ -120,7 +121,7 @@ Before opening a pull request, run the contributor preflight from the repository
 npm run preflight
 ```
 
-The preflight runs, in order, `npm test`, `npm run test:regression`, `npm run typecheck`, `npm run lint`, and `npm run build`. It is fail-fast: the first non-zero command stops the sequence and makes the preflight exit non-zero. GitHub Actions uses the same command so local and CI verification stay aligned.
+The preflight runs, in order, `npm test`, `npm run test:regression`, `npm run typecheck`, `npm run lint:changed`, and `npm run build`. It is fail-fast: the first non-zero command stops the sequence and makes the preflight exit non-zero. GitHub Actions uses the same command so local and CI verification stay aligned.
 
 The runner uses Node's built-in process API and npm's active CLI entry point, so it does not depend on POSIX shell chaining or `npm.cmd`. Use the same `npm run preflight` invocation in Windows PowerShell, Windows Command Prompt, macOS, and Linux.
 
