@@ -49,7 +49,6 @@ If the instruction is unclear or cannot be applied, return the original code unc
 export async function POST(request: Request) {
   try {
     const { userId } = await auth();
-    const { selectedCode, fullCode, instruction } = await request.json();
 
     if (!userId) {
       return NextResponse.json(
@@ -58,19 +57,28 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!selectedCode) {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
-        { error: "Selected code is required" },
+        { error: "Invalid request body" },
         { status: 400 }
       );
     }
 
-    if (!instruction) {
+    const parseResult = quickEditRequestSchema.safeParse(body);
+    if (!parseResult.success) {
       return NextResponse.json(
-        { error: "Instruction is required" },
+        {
+          error:
+            parseResult.error.issues[0]?.message ?? "Invalid quick edit payload",
+        },
         { status: 400 }
       );
     }
+
+    const { selectedCode, fullCode, instruction } = parseResult.data;
 
     const limited = await enforceAiRateLimit(userId, "quickEdit");
     if (limited) return limited;
@@ -83,6 +91,8 @@ export async function POST(request: Request) {
       const scrapedResults = await Promise.all(
         urls.map(async (url) => {
           try {
+            await assertSafePublicUrl(url);
+
             const result = await firecrawl.scrape(url, {
               formats: ["markdown"],
               timeout: SCRAPE_TIMEOUT_MS,

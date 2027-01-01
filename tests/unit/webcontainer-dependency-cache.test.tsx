@@ -16,6 +16,7 @@ vi.mock("@webcontainer/api", () => ({
 
 vi.mock("@/features/projects/hooks/use-files", () => ({
   useFiles: () => mocks.files,
+  usePreviewFiles: () => mocks.files,
 }));
 
 import { useWebContainer } from "@/features/preview/hooks/use-webcontainer";

@@ -22,7 +22,12 @@ export default defineSchema({
         v.literal("cancelled"),
       ),
     ),
+    exportMode: v.optional(v.union(v.literal("create"), v.literal("sync"))),
     exportRepoUrl: v.optional(v.string()),
+    exportRepoOwner: v.optional(v.string()),
+    exportRepoName: v.optional(v.string()),
+    exportRepoId: v.optional(v.number()),
+    exportRepoBranch: v.optional(v.string()),
     importProgress: v.optional(
       v.object({
         status: v.union(
@@ -55,6 +60,7 @@ export default defineSchema({
         phase: v.optional(
           v.union(
             v.literal("initializing"),
+            v.literal("validating_repo"),
             v.literal("creating_blobs"),
             v.literal("creating_tree"),
             v.literal("creating_commit"),
@@ -85,7 +91,10 @@ export default defineSchema({
         envVariables: v.optional(v.record(v.string(), v.string())),
       }),
     ),
-  }).index("by_owner", ["ownerId"]),
+  }).index("by_owner", ["ownerId"]).searchIndex("search_by_name", {
+    searchField: "name",
+    filterFields: ["ownerId"],
+  }),
 
   files: defineTable({
     projectId: v.id("projects"),
@@ -98,7 +107,8 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_parent", ["parentId"])
-    .index("by_project_parent", ["projectId", "parentId"]),
+    .index("by_project_parent", ["projectId", "parentId"])
+    .index("by_storage", ["storageId"]),
 
   conversations: defineTable({
     projectId: v.id("projects"),
@@ -116,6 +126,7 @@ export default defineSchema({
     projectId: v.id("projects"),
     role: v.union(v.literal("user"), v.literal("assistant")),
     content: v.string(),
+    executionId: v.optional(v.string()),
     status: v.optional(
       v.union(
         v.literal("processing"),
@@ -171,4 +182,31 @@ export default defineSchema({
     .index("by_project", ["projectId"])
     .index("by_execution", ["executionId"])
     .index("by_tool_execution", ["toolExecutionId"]),
+
+  presence: defineTable({
+    projectId: v.id("projects"),
+    fileId: v.optional(v.id("files")),
+    sessionId: v.string(),
+    userId: v.string(),
+    displayName: v.string(),
+    color: v.string(),
+    cursor: v.optional(
+      v.object({
+        line: v.number(),
+        column: v.number(),
+        selectionFromLine: v.optional(v.number()),
+        selectionFromCol: v.optional(v.number()),
+        selectionToLine: v.optional(v.number()),
+        selectionToCol: v.optional(v.number()),
+      }),
+    ),
+    isEditing: v.optional(v.boolean()),
+    leaseExpiresAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_project_file", ["projectId", "fileId"])
+    .index("by_project_session", ["projectId", "sessionId"])
+    .index("by_project_lease", ["projectId", "leaseExpiresAt"])
+    .index("by_lease_expires", ["leaseExpiresAt"]),
 });

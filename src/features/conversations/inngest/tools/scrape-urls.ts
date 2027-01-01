@@ -36,6 +36,18 @@ export const createScrapeUrlsTool = () => {
 
           for (const url of urls) {
             try {
+              await assertSafePublicUrl(url);
+            } catch (error) {
+              const reason =
+                error instanceof Error ? error.message : "URL is not allowed";
+              results.push({
+                url,
+                content: `Blocked URL (${reason}): ${url}`,
+              });
+              continue;
+            }
+
+            try {
               const result = await firecrawl.scrape(url, {
                 formats: ["markdown"],
               });

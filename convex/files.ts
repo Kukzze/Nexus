@@ -4,6 +4,7 @@ import { mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { getFileNameError } from "./fileNames";
 import { Doc, Id } from "./_generated/dataModel";
+import { releaseStorage } from "./storage";
 
 export const getFiles = query({
   args: { projectId: v.id("projects") },
@@ -21,6 +22,23 @@ export const getFiles = query({
       .query("files")
       .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
       .collect();
+  },
+});
+
+// Preview downloads use storage URLs only after checking project ownership.
+export const getPreviewFiles = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!project) throw new Error("Project not found");
+    if (project.ownerId !== identity.subject) throw new Error("Unauthorized to access this project");
+    const files = await ctx.db.query("files")
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId)).collect();
+    return await Promise.all(files.map(async (file) => ({
+      ...file,
+      storageUrl: file.storageId ? await ctx.storage.getUrl(file.storageId) : null,
+    })));
   },
 });
 
@@ -302,7 +320,7 @@ export const deleteFile = mutation({
         deletedFileIds.push(fileId);
       }
 
-      if (item.storageId) await ctx.storage.delete(item.storageId);
+      if (item.storageId) await releaseStorage(ctx, item.storageId, fileId);
 
       await ctx.db.delete("files", fileId);
     };
@@ -324,6 +342,7 @@ export const updateFile = mutation({
   args: {
     id: v.id("files"),
     content: v.string(),
+    expectedContent: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
@@ -339,6 +358,10 @@ export const updateFile = mutation({
     if (project.ownerId !== identity.subject)
       throw new Error("Unauthorized to access this project");
 
+    if (args.expectedContent !== undefined && (file.content ?? "") !== args.expectedContent) {
+      return { status: "conflict" as const, content: file.content ?? "", updatedAt: file.updatedAt };
+    }
+
     const now = Date.now();
 
     await ctx.db.patch("files", args.id, {
@@ -349,5 +372,6 @@ export const updateFile = mutation({
     await ctx.db.patch("projects", file.projectId, {
       updatedAt: now,
     });
+    return { status: "saved" as const, updatedAt: now };
   },
 });
