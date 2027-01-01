@@ -107,6 +107,22 @@ export class GitHubClient {
     return this.request('GET', `/repos/${this.owner}/${this.repo}/issues/${issueNumber}`);
   }
 
+  getIssueInRepository(owner, repo, issueNumber) {
+    if (
+      !/^[a-zA-Z0-9_.-]+$/.test(owner) ||
+      !/^[a-zA-Z0-9_.-]+$/.test(repo) ||
+      !Number.isSafeInteger(issueNumber) ||
+      issueNumber < 1
+    ) {
+      throw new Error('Invalid repository or issue reference.');
+    }
+    return this.request('GET', `/repos/${owner}/${repo}/issues/${issueNumber}`);
+  }
+
+  listIssueTimeline(issueNumber) {
+    return this.paginate(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}/timeline`);
+  }
+
   async listOpenAssignedIssues(username) {
     const items = await this.paginate(
       `/repos/${this.owner}/${this.repo}/issues?state=open&assignee=${encodeURIComponent(username)}`
@@ -136,6 +152,10 @@ export class GitHubClient {
 
   createComment(issueNumber, body) {
     return this.request('POST', `/repos/${this.owner}/${this.repo}/issues/${issueNumber}/comments`, { body });
+  }
+
+  updateIssueComment(commentId, body) {
+    return this.request('PATCH', `/repos/${this.owner}/${this.repo}/issues/comments/${commentId}`, { body });
   }
 
   addLabels(issueNumber, labels) {

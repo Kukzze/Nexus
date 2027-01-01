@@ -2,7 +2,16 @@ name: SWoC27 PR Validation and Label Sync
 
 on:
   pull_request_target:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+      - ready_for_review
+      - assigned
+      - unassigned
+      - labeled
+      - unlabeled
 
 permissions:
   contents: read
@@ -15,7 +24,7 @@ concurrency:
 
 jobs:
   pr-automation:
-    name: Validate PR ownership and synchronize labels
+    name: Validate PR ownership and synchronize linked issue metadata
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
