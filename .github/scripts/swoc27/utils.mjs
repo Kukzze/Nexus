@@ -19,6 +19,8 @@ export const CATEGORY_LABELS = [
 ];
 export const MAINTAINER_REVIEWER = 'shashankkshyp';
 export const MAX_OPEN_CLAIMED_ISSUES = 5;
+const CLOSING_REFERENCE_REGEX =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)#)?(\d+)\b/gi;
 
 export const ISSUE_INSTRUCTIONS_MARKER = 'Welcome to Nexus | SWoC 2027!';
 export const ISSUE_INSTRUCTIONS_BODY = `👋 Welcome to Nexus | SWoC 2027!
@@ -78,16 +80,52 @@ export function extractLinkedIssueNumbers(text) {
   if (typeof text !== 'string' || !text.trim()) {
     return [];
   }
-  const regex = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
   const numbers = new Set();
   let match;
-  while ((match = regex.exec(text)) !== null) {
-    const num = Number.parseInt(match[1], 10);
+  for (const match of text.matchAll(CLOSING_REFERENCE_REGEX)) {
+    const num = Number.parseInt(match[3], 10);
     if (Number.isSafeInteger(num) && num > 0) {
       numbers.add(num);
     }
   }
   return Array.from(numbers);
+}
+
+/**
+ * Extracts deduplicated closing references, resolving shorthand references to
+ * the supplied repository and preserving fully-qualified cross-repository refs.
+ * @param {string} text
+ * @param {string} defaultOwner
+ * @param {string} defaultRepo
+ * @returns {{owner: string, repo: string, number: number}[]}
+ */
+export function extractLinkedIssueReferences(text, defaultOwner, defaultRepo) {
+  if (typeof text !== 'string' || !text.trim()) return [];
+
+  const references = new Map();
+  for (const match of text.matchAll(CLOSING_REFERENCE_REGEX)) {
+    const number = Number.parseInt(match[3], 10);
+    if (!Number.isSafeInteger(number) || number < 1) continue;
+
+    const owner = match[1] || defaultOwner;
+    const repo = match[2] || defaultRepo;
+    if (
+      typeof owner !== 'string' ||
+      typeof repo !== 'string' ||
+      !/^[a-zA-Z0-9_.-]+$/.test(owner) ||
+      !/^[a-zA-Z0-9_.-]+$/.test(repo) ||
+      owner === '.' ||
+      owner === '..' ||
+      repo === '.' ||
+      repo === '..'
+    ) {
+      continue;
+    }
+
+    const key = `${owner.toLowerCase()}/${repo.toLowerCase()}#${number}`;
+    references.set(key, { owner, repo, number });
+  }
+  return Array.from(references.values());
 }
 
 /**
@@ -112,7 +150,7 @@ export function extractIssueNumbers(text) {
  */
 export function countClosingIssueReferences(text) {
   if (typeof text !== 'string' || !text.trim()) return 0;
-  return Array.from(text.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+\b/gi)).length;
+  return Array.from(text.matchAll(CLOSING_REFERENCE_REGEX)).length;
 }
 
 /**

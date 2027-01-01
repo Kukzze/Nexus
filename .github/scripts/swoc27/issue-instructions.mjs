@@ -14,6 +14,7 @@ import {
 } from './utils.mjs';
 
 const LEGACY_DIFFICULTY_LABELS = ['level 1', 'level 2', 'level 3', 'lvl1', 'lvl2', 'lvl3'];
+const LEGACY_PROGRAM_LABELS = ['wocs'];
 const LABELS_TO_CREATE = [
   [SWOC27_LABEL, '0E8A16', 'Eligible for the SWoC 2027 contribution program.'],
   ['Easy', '2DA44E', 'Documentation, small fixes, or simple UI changes.'],
@@ -32,21 +33,31 @@ async function removeLabelIfPresent(client, issueNumber, label) {
 }
 
 /**
- * Handles `issues.opened` and `issues.reopened`: posts onboarding once and labels the issue.
- * Ambiguous difficulty is explicitly flagged instead of being guessed.
+ * Labels opened/reopened issues and maintainer-selected migrations.
+ * Onboarding is posted only for issue events; ambiguous difficulty is flagged.
  * @param {GitHubClient} client
  * @param {object} event
+ * @param {object} [options]
+ * @param {boolean} [options.postInstructions]
+ * @param {'Easy' | 'Medium' | 'Hard' | 'review'} [options.difficultyOverride]
  */
-export async function handleIssueOpened(client, event) {
+export async function handleIssueOpened(client, event, { postInstructions = true, difficultyOverride } = {}) {
   const issue = event?.issue;
   if (!issue || issue.pull_request) return { skipped: true, reason: 'not-an-issue' };
+  if (
+    difficultyOverride !== undefined &&
+    difficultyOverride !== 'review' &&
+    !DIFFICULTY_LABELS.includes(difficultyOverride)
+  ) {
+    throw new Error('Difficulty override must be Easy, Medium, Hard, or review.');
+  }
 
   const issueNumber = issue.number;
-  const comments = await client.listIssueComments(issueNumber);
-  const alreadyPosted = comments.some(
+  const comments = postInstructions ? await client.listIssueComments(issueNumber) : [];
+  const alreadyPosted = postInstructions && comments.some(
     (comment) => typeof comment.body === 'string' && comment.body.includes(ISSUE_INSTRUCTIONS_MARKER)
   );
-  if (!alreadyPosted) await client.createComment(issueNumber, ISSUE_INSTRUCTIONS_BODY);
+  if (postInstructions && !alreadyPosted) await client.createComment(issueNumber, ISSUE_INSTRUCTIONS_BODY);
 
   for (const [name, color, description] of LABELS_TO_CREATE) {
     await client.ensureLabel(name, { color, description });
@@ -54,11 +65,13 @@ export async function handleIssueOpened(client, event) {
 
   const existingLabels = (issue.labels || []).map((label) => (typeof label === 'string' ? label : label.name));
   const knownDifficulty = issueDifficulty(existingLabels);
-  const selectedDifficulty =
-    knownDifficulty ||
-    (existingLabels.some((label) => DIFFICULTY_LABELS.includes(label))
-      ? null
-      : classifyDifficulty(issue.title, issue.body));
+  const hasDifficultyOverride = difficultyOverride !== undefined;
+  const selectedDifficulty = hasDifficultyOverride
+    ? (difficultyOverride === 'review' ? null : difficultyOverride)
+    : knownDifficulty ||
+      (existingLabels.some((label) => DIFFICULTY_LABELS.includes(label))
+        ? null
+        : classifyDifficulty(issue.title, issue.body));
   const needsReview = !selectedDifficulty;
   const automaticCategories = classifyText(issue.title, issue.body);
   const mergedLabels = mergeLabelsSafely(existingLabels, [SWOC27_LABEL], automaticCategories);
@@ -86,12 +99,15 @@ export async function handleIssueOpened(client, event) {
   for (const label of LEGACY_DIFFICULTY_LABELS) {
     if (existingLabels.includes(label)) await removeLabelIfPresent(client, issueNumber, label);
   }
+  for (const label of LEGACY_PROGRAM_LABELS) {
+    if (existingLabels.includes(label)) await removeLabelIfPresent(client, issueNumber, label);
+  }
 
   const labelsToAdd = Array.from(new Set(mergedLabels)).filter((label) => !existingLabels.includes(label));
   if (labelsToAdd.length > 0) await client.addLabels(issueNumber, labelsToAdd);
 
   return {
-    commented: !alreadyPosted,
+    commented: postInstructions && !alreadyPosted,
     addedLabels: labelsToAdd,
     difficulty: selectedDifficulty,
     needsMaintainerReview: needsReview,
@@ -107,9 +123,31 @@ async function main() {
     throw new Error('Missing required GitHub Actions environment variables.');
   }
 
-  const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
+  let event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
   const client = new GitHubClient({ token, owner, repo });
-  const result = await handleIssueOpened(client, event);
+  let options;
+  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+    const issueNumber = Number(process.env.SWOC27_ISSUE_NUMBER);
+    if (!Number.isSafeInteger(issueNumber) || issueNumber < 1) {
+      throw new Error('A valid issue number is required for label migration.');
+    }
+
+    const issue = await client.getIssue(issueNumber);
+    if (issue.state !== 'open') {
+      throw new Error(`Issue #${issueNumber} must be open before labels can be migrated.`);
+    }
+    const labels = (issue.labels || []).map((label) => (typeof label === 'string' ? label : label.name));
+    if ((issue.assignees || []).length > 0 || labels.includes('claimed')) {
+      throw new Error(`Issue #${issueNumber} must be unclaimed before labels can be migrated.`);
+    }
+    event = { issue };
+    options = {
+      postInstructions: false,
+      difficultyOverride: process.env.SWOC27_DIFFICULTY || 'review',
+    };
+  }
+
+  const result = await handleIssueOpened(client, event, options);
   console.log('[swoc27-issue-instructions]', JSON.stringify(result));
 }
 

@@ -13,9 +13,19 @@ import {
 
 const MAINTAINER_PERMISSIONS = new Set(['admin', 'maintain', 'write']);
 
+async function rejectIfClaimLimitReached(client, issueNumber, username, activeClaims) {
+  if (activeClaims.length < MAX_OPEN_CLAIMED_ISSUES) return null;
+
+  await client.createComment(
+    issueNumber,
+    `🚫 @${username} You currently have **${activeClaims.length}** active SWoC27 claims (maximum allowed: **${MAX_OPEN_CLAIMED_ISSUES}**).\n\nPlease complete, close, or \`/unclaim\` an existing issue before claiming another.`
+  );
+  return { action: 'claim', status: 'rejected-limit-reached', openCount: activeClaims.length };
+}
+
 /**
  * Handles `/claim` and `/unclaim` commands on `issue_comment.created`.
- * Uses a repository-wide atomic lock for `/claim` to enforce the strict five-issue limit.
+ * Uses a repository-wide atomic lock to serialize claims and releases.
  * @param {GitHubClient} client
  * @param {object} event
  * @param {object} [options]
@@ -47,10 +57,10 @@ export async function handleIssueComment(client, event, { baseSha } = {}) {
     return handleClaim(client, issue.number, username, baseSha);
   }
 
-  return handleUnclaim(client, issue.number, username);
+  return handleUnclaim(client, issue.number, username, baseSha);
 }
 
-async function handleClaim(client, issueNumber, username, baseSha) {
+async function withClaimLock(client, baseSha, operation) {
   const lockSha = baseSha || process.env.GITHUB_SHA;
   if (!lockSha) {
     throw new Error('Missing baseSha for atomic claim lock.');
@@ -63,67 +73,96 @@ async function handleClaim(client, issueNumber, username, baseSha) {
   const lockRef = typeof lock === 'string' ? lock : lock.lockRef;
 
   try {
-    const freshIssue = await client.getIssue(issueNumber);
+    return await operation();
+  } finally {
+    await client.releaseRepoLock(lockRef, { ownerId });
+  }
+}
 
-    if (freshIssue.state !== 'open') {
-      await client.createComment(
-        issueNumber,
-        `❌ @${username} This issue is currently **closed** and cannot be claimed.`
-      );
-      return { action: 'claim', status: 'rejected-closed' };
-    }
+async function handleClaim(client, issueNumber, username, baseSha) {
+  return withClaimLock(client, baseSha, () => claimIssue(client, issueNumber, username));
+}
 
-    const labels = (freshIssue.labels || []).map((label) => (typeof label === 'string' ? label : label.name));
-    const difficulty = issueDifficulty(labels);
-    if (!labels.includes(SWOC27_LABEL) || !difficulty || labels.includes('needs-maintainer-review')) {
-      await client.createComment(
-        issueNumber,
-        `❌ @${username} This issue is not ready to claim. It must have the \`${SWOC27_LABEL}\` label and exactly one of ${DIFFICULTY_LABELS.map((label) => `\`${label}\``).join(', ')}. A maintainer will review unclear difficulty.`
-      );
-      return { action: 'claim', status: 'rejected-ineligible' };
-    }
+async function claimIssue(client, issueNumber, username) {
+  const freshIssue = await client.getIssue(issueNumber);
 
-    const currentAssignees = (freshIssue.assignees || []).map((a) => a.login);
-    if (currentAssignees.length > 0) {
-      if (currentAssignees.includes(username)) {
-        if (!labels.includes('claimed')) await client.addLabels(issueNumber, ['claimed']);
+  if (freshIssue.state !== 'open') {
+    await client.createComment(
+      issueNumber,
+      `❌ @${username} This issue is currently **closed** and cannot be claimed.`
+    );
+    return { action: 'claim', status: 'rejected-closed' };
+  }
+
+  const labels = (freshIssue.labels || []).map((label) => (typeof label === 'string' ? label : label.name));
+  const difficulty = issueDifficulty(labels);
+  if (!labels.includes(SWOC27_LABEL) || !difficulty || labels.includes('needs-maintainer-review')) {
+    await client.createComment(
+      issueNumber,
+      `❌ @${username} This issue is not ready to claim. It must have the \`${SWOC27_LABEL}\` label and exactly one of ${DIFFICULTY_LABELS.map((label) => `\`${label}\``).join(', ')}. A maintainer will review unclear difficulty.`
+    );
+    return { action: 'claim', status: 'rejected-ineligible' };
+  }
+
+  const currentAssignees = (freshIssue.assignees || []).map((a) => a.login);
+  if (currentAssignees.length > 0) {
+    if (currentAssignees.includes(username)) {
+      if (labels.includes('claimed')) {
         await client.createComment(
           issueNumber,
           `ℹ️ @${username} You have already claimed this issue.`
         );
         return { action: 'claim', status: 'already-claimed-by-self' };
       }
+
+      const activeClaims = await client.listOpenClaimedIssues(username);
+      const limitRejection = await rejectIfClaimLimitReached(
+        client,
+        issueNumber,
+        username,
+        activeClaims
+      );
+      if (limitRejection) return limitRejection;
+
+      await client.addLabels(issueNumber, ['claimed']);
       await client.createComment(
         issueNumber,
-        `❌ @${username} This issue is already claimed by @${currentAssignees[0]}.`
+        `✅ @${username} has claimed this issue! (${activeClaims.length + 1}/${MAX_OPEN_CLAIMED_ISSUES} active claims)\n\nRemember to link your PR with \`Closes #${issueNumber}\`.`
       );
-      return { action: 'claim', status: 'rejected-already-assigned' };
+      return { action: 'claim', status: 'claimed', username, openCount: activeClaims.length + 1 };
     }
-
-    const activeClaims = await client.listOpenClaimedIssues(username);
-    if (activeClaims.length >= MAX_OPEN_CLAIMED_ISSUES) {
-      await client.createComment(
-        issueNumber,
-        `🚫 @${username} You currently have **${activeClaims.length}** active SWoC27 claims (maximum allowed: **${MAX_OPEN_CLAIMED_ISSUES}**).\n\nPlease complete, close, or \`/unclaim\` an existing issue before claiming another.`
-      );
-      return { action: 'claim', status: 'rejected-limit-reached', openCount: activeClaims.length };
-    }
-
-    if (!labels.includes('claimed')) await client.addLabels(issueNumber, ['claimed']);
-    await client.addAssignees(issueNumber, [username]);
-
     await client.createComment(
       issueNumber,
-      `✅ @${username} has claimed this issue! (${activeClaims.length + 1}/${MAX_OPEN_CLAIMED_ISSUES} active claims)\n\nRemember to link your PR with \`Closes #${issueNumber}\`.`
+      `❌ @${username} This issue is already claimed by @${currentAssignees[0]}.`
     );
-
-    return { action: 'claim', status: 'claimed', username, openCount: activeClaims.length + 1 };
-  } finally {
-    await client.releaseRepoLock(lockRef, { ownerId });
+    return { action: 'claim', status: 'rejected-already-assigned' };
   }
+
+  const activeClaims = await client.listOpenClaimedIssues(username);
+  const limitRejection = await rejectIfClaimLimitReached(
+    client,
+    issueNumber,
+    username,
+    activeClaims
+  );
+  if (limitRejection) return limitRejection;
+
+  if (!labels.includes('claimed')) await client.addLabels(issueNumber, ['claimed']);
+  await client.addAssignees(issueNumber, [username]);
+
+  await client.createComment(
+    issueNumber,
+    `✅ @${username} has claimed this issue! (${activeClaims.length + 1}/${MAX_OPEN_CLAIMED_ISSUES} active claims)\n\nRemember to link your PR with \`Closes #${issueNumber}\`.`
+  );
+
+  return { action: 'claim', status: 'claimed', username, openCount: activeClaims.length + 1 };
 }
 
-async function handleUnclaim(client, issueNumber, username) {
+async function handleUnclaim(client, issueNumber, username, baseSha) {
+  return withClaimLock(client, baseSha, () => unclaimIssue(client, issueNumber, username));
+}
+
+async function unclaimIssue(client, issueNumber, username) {
   const freshIssue = await client.getIssue(issueNumber);
   const currentAssignees = (freshIssue.assignees || []).map((a) => a.login);
 
@@ -157,10 +196,14 @@ async function handleUnclaim(client, issueNumber, username) {
     return { action: 'unclaim', status: 'rejected-unauthorized' };
   }
 
-  await client.removeAssignees(issueNumber, currentAssignees);
+  const assigneesToRemove = isSelfAssigned ? [username] : currentAssignees;
+  await client.removeAssignees(issueNumber, assigneesToRemove);
+  const remainingAssignees = currentAssignees.filter(
+    (assignee) => !assigneesToRemove.includes(assignee)
+  );
 
   const existingLabels = (freshIssue.labels || []).map((l) => (typeof l === 'string' ? l : l.name));
-  if (existingLabels.includes('claimed')) {
+  if (remainingAssignees.length === 0 && existingLabels.includes('claimed')) {
     try {
       await client.removeLabel(issueNumber, 'claimed');
     } catch (err) {
@@ -170,12 +213,12 @@ async function handleUnclaim(client, issueNumber, username) {
     }
   }
 
-  await client.createComment(
-    issueNumber,
-    `🔓 Issue unclaimed by @${username}. It is now open for other contributors to \`/claim\`.`
-  );
+  const comment = remainingAssignees.length === 0
+    ? `🔓 Issue unclaimed by @${username}. It is now open for other contributors to \`/claim\`.`
+    : `🔓 @${username} released their assignment. Other assigned contributors remain: ${remainingAssignees.map((assignee) => `@${assignee}`).join(', ')}.`;
+  await client.createComment(issueNumber, comment);
 
-  return { action: 'unclaim', status: 'unclaimed', removedAssignees: currentAssignees };
+  return { action: 'unclaim', status: 'unclaimed', removedAssignees: assigneesToRemove };
 }
 
 async function main() {
