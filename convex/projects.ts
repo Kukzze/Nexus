@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -305,6 +306,35 @@ export const get = query({
       .collect();
 
     return projects.filter((project) => !isHiddenProject(project));
+  },
+});
+
+export const getPaginated = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const trimmedSearch = args.search?.trim();
+
+    // Search uses Convex full-text semantics: the query is tokenized on
+    // whitespace/punctuation (case insensitive) and every token must match,
+    // while only the final token is prefix matched for as-you-type search.
+    if (trimmedSearch) {
+      return await ctx.db
+        .query("projects")
+        .withSearchIndex("search_by_name", (q) =>
+          q.search("name", trimmedSearch).eq("ownerId", identity.subject),
+        )
+        .paginate(args.paginationOpts);
+    }
+
+    return await ctx.db
+      .query("projects")
+      .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
+      .order("desc")
+      .paginate(args.paginationOpts);
   },
 });
 

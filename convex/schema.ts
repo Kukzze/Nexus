@@ -91,11 +91,10 @@ export default defineSchema({
         envVariables: v.optional(v.record(v.string(), v.string())),
       }),
     ),
-    deletionState: v.optional(
-      v.union(v.literal("deleting"), v.literal("failed")),
-    ),
-    deletionError: v.optional(v.string()),
-  }).index("by_owner", ["ownerId"]),
+  }).index("by_owner", ["ownerId"]).searchIndex("search_by_name", {
+    searchField: "name",
+    filterFields: ["ownerId"],
+  }),
 
   files: defineTable({
     projectId: v.id("projects"),
