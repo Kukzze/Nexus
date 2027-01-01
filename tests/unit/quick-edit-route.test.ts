@@ -26,6 +26,10 @@ vi.mock("@/lib/firecrawl", () => ({
   getFirecrawl: () => null,
 }));
 
+vi.mock("@/lib/ai-rate-limit", () => ({
+  enforceAiRateLimit: vi.fn(async () => null),
+}));
+
 import { POST } from "@/app/api/quick-edit/route";
 
 describe("POST /api/quick-edit", () => {

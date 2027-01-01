@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { openai } from "@ai-sdk/openai";
 
+import { enforceAiRateLimit } from "@/lib/ai-rate-limit";
 import { getFirecrawl } from "@/lib/firecrawl";
 
 // The editor gives up on a quick edit after 30 seconds. For a page that never
@@ -70,6 +71,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const limited = await enforceAiRateLimit(userId, "quickEdit");
+    if (limited) return limited;
 
     const urls: string[] = instruction.match(URL_REGEX) || [];
     const firecrawl = urls.length > 0 ? getFirecrawl() : null;

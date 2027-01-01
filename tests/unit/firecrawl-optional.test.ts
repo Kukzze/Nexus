@@ -39,6 +39,10 @@ vi.mock("ai", () => ({
   },
 }));
 
+vi.mock("@/lib/ai-rate-limit", () => ({
+  enforceAiRateLimit: vi.fn(async () => null),
+}));
+
 const API_KEY = "fc-unit-test-key";
 const DOCS_URL = "https://docs.example.com/api";
 const BROKEN_URL = "https://broken.example.com/";
