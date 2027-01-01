@@ -1,14 +1,26 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 window.HTMLElement.prototype.scrollIntoView = vi.fn();
 
-vi.mock("@/features/conversations/hooks/use-conversations", () => ({
-  useConversations: () => [
+const { conversations } = vi.hoisted(() => ({
+  conversations: [
     { _id: "conv_1", title: "First Conversation", _creationTime: Date.now() },
     { _id: "conv_2", title: "Second Conversation", _creationTime: Date.now() },
   ],
+}));
+
+vi.mock("@/features/conversations/hooks/use-conversations", () => ({
+  CONVERSATIONS_PAGE_SIZE: 20,
+  // The server does the search, so this does it too.
+  useConversationsPaginated: ({ search }: { search: string }) => ({
+    results: conversations.filter(({ title }) =>
+      title.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
+    status: "Exhausted",
+    loadMore: vi.fn(),
+  }),
   useRenameConversation: () => vi.fn(),
   useDeleteConversation: () => vi.fn(),
 }));
@@ -29,7 +41,11 @@ describe("PastConversationsDialog clear search button", () => {
     screen.getAllByRole("option").findIndex(
       (option) => option.getAttribute("aria-selected") === "true",
     );
-  const search = (value: string) => fireEvent.change(input(), { target: { value } });
+  const search = (value: string) => {
+    fireEvent.change(input(), { target: { value } });
+    // The dialog waits a moment before it asks for the new search.
+    act(() => vi.advanceTimersByTime(200));
+  };
 
   const expectUntouched = () => {
     expect(onSelect).not.toHaveBeenCalled();
@@ -37,6 +53,7 @@ describe("PastConversationsDialog clear search button", () => {
   };
 
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.clearAllMocks();
     render(
       <PastConversationsDialog
@@ -46,6 +63,10 @@ describe("PastConversationsDialog clear search button", () => {
         onSelect={onSelect}
       />,
     );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("is only there while the search has text", () => {
