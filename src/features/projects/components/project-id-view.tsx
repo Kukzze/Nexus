@@ -88,6 +88,7 @@ export const ProjectIdView = ({
   const [activeView, setActiveView] = useState<"editor" | "preview">("editor");
   const [quickOpen, setQuickOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchMode, setSearchMode] = useState<"path" | "content">("path");
   const [prevProjectId, setPrevProjectId] = useState(projectId);
   const [isPending, startTransition] = useTransition();
@@ -359,7 +360,17 @@ export const ProjectIdView = ({
                     }}
                     onKeyDown={(e) => handleKeyDown(e, "preview")}
                   />
-                  <div className="flex-1 flex justify-end h-full">
+                  <div className="flex-1 flex items-center justify-end gap-2 h-full">
+                    <button
+                      type="button"
+                      onClick={() => setQuickOpen(true)}
+                      aria-label="Open Quick Open"
+                      title="Quick Open (Ctrl+P / Cmd+P)"
+                      className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <SearchIcon className="size-3.5" />
+                      Quick Open
+                    </button>
                     <ExportPopover projectId={projectId} />
                   </div>
                 </nav>
@@ -441,6 +452,7 @@ export const ProjectIdView = ({
                     setSearchQuery(searchQuery.slice(5));
                   }
                 });
+                searchInputRef.current?.focus();
               }}
               className={cn(
                 "px-2 py-0.5 rounded font-medium transition-colors flex items-center gap-1",
@@ -458,6 +470,7 @@ export const ProjectIdView = ({
                 startTransition(() => {
                   setSearchMode("content");
                 });
+                searchInputRef.current?.focus();
               }}
               className={cn(
                 "px-2 py-0.5 rounded font-medium transition-colors flex items-center gap-1",
@@ -476,6 +489,8 @@ export const ProjectIdView = ({
         </div>
 
         <CommandInput
+          ref={searchInputRef}
+          data-dialog-autofocus=""
           placeholder={
             activeSearchMode === "content"
               ? "Search file contents..."
