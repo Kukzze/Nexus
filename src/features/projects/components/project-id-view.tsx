@@ -341,39 +341,31 @@ export const ProjectIdView = ({
         </div>
       ) : (
         <>
-                <nav role="tablist" aria-label="Project views" className="h-8.75 flex items-center bg-sidebar border-b">
-                  <Tab
-                    label="Code"
-                    isActive={activeView === "editor"}
-                    onClick={() => setActiveView("editor")}
-                    tabRef={(el) => {
-                      editorTabRef.current = el;
-                    }}
-                    onKeyDown={(e) => handleKeyDown(e, "editor")}
-                  />
-                  <Tab
-                    label="Preview"
-                    isActive={activeView === "preview"}
-                    onClick={() => setActiveView("preview")}
-                    tabRef={(el) => {
-                      previewTabRef.current = el;
-                    }}
-                    onKeyDown={(e) => handleKeyDown(e, "preview")}
-                  />
-                  <div className="flex-1 flex items-center justify-end gap-2 h-full">
-                    <button
-                      type="button"
-                      onClick={() => setQuickOpen(true)}
-                      aria-label="Open Quick Open"
-                      title="Quick Open (Ctrl+P / Cmd+P)"
-                      className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <SearchIcon className="size-3.5" />
-                      Quick Open
-                    </button>
+                <div className="h-8.75 flex items-center bg-sidebar border-b">
+                  <div role="tablist" aria-label="Project views" className="flex h-full">
+                    <Tab
+                      label="Code"
+                      isActive={activeView === "editor"}
+                      onClick={() => setActiveView("editor")}
+                      tabRef={(el) => {
+                        editorTabRef.current = el;
+                      }}
+                      onKeyDown={(e) => handleKeyDown(e, "editor")}
+                    />
+                    <Tab
+                      label="Preview"
+                      isActive={activeView === "preview"}
+                      onClick={() => setActiveView("preview")}
+                      tabRef={(el) => {
+                        previewTabRef.current = el;
+                      }}
+                      onKeyDown={(e) => handleKeyDown(e, "preview")}
+                    />
+                  </div>
+                  <div className="flex-1 flex justify-end h-full">
                     <ExportPopover projectId={projectId} />
                   </div>
-                </nav>
+                </div>
                 <div className="flex-1 relative">
                   <div
                     className={cn(
