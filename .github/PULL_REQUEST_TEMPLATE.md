@@ -2,7 +2,7 @@
 
 Closes #<issue-number>
 
-> Use exactly one closing reference (`Closes`, `Fixes`, or `Resolves`) for the issue assigned to you. Only the assigned contributor may open this PR.
+> Add a closing reference for every issue this PR resolves. Supported keywords are `Closes`, `Fixes`, and `Resolves`; references may use `#123` or `owner/repo#123`. At least one linked eligible SWoC27 issue must be assigned to the PR author.
 
 ## Summary
 

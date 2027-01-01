@@ -3,18 +3,34 @@ name: SWoC27 Issue Onboarding
 on:
   issues:
     types: [opened, reopened]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Open issue number to migrate into SWoC27
+        required: true
+        type: number
+      difficulty:
+        description: Maintainer-reviewed difficulty; select review to leave the issue unclaimable
+        required: true
+        type: choice
+        options:
+          - review
+          - Easy
+          - Medium
+          - Hard
+        default: review
 
 permissions:
   contents: read
   issues: write
 
 concurrency:
-  group: swoc27-onboarding-${{ github.event.issue.number }}
+  group: swoc27-onboarding-${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
 
 jobs:
   post-instructions:
-    name: Post onboarding and label issue
+    name: Onboard or migrate issue labels
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,7 +45,9 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run issue instructions script
+      - name: Run issue instructions or maintainer migration
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SWOC27_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          SWOC27_DIFFICULTY: ${{ inputs.difficulty }}
         run: node .github/scripts/swoc27/issue-instructions.mjs

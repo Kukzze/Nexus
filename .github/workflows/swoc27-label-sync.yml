@@ -1,21 +1,25 @@
-name: SWoC27 Issue Label Sync
+name: SWoC27 Linked Issue Metadata Sync
 
 on:
   issues:
-    types: [labeled, unlabeled]
+    types: [assigned, unassigned, labeled, unlabeled]
 
 permissions:
   contents: read
   issues: write
   pull-requests: write
 
+concurrency:
+  group: swoc27-issue-metadata-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
-  sync-issue-labels-to-prs:
-    name: Synchronize labels on linked PRs
+  sync-linked-pr-metadata:
+    name: Synchronize linked PR metadata
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout repository
+      - name: Checkout trusted default branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -26,7 +30,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run label sync script
+      - name: Synchronize linked PR metadata
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node .github/scripts/swoc27/label-sync.mjs

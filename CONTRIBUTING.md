@@ -253,8 +253,9 @@ Security is critical to Nexus:
 - Each contributor may have at most **5 active claimed issues**. The limit counts only open issues claimed through this workflow; closing an issue or using `/unclaim` releases a slot.
 - Claims are serialized by an atomic repository lock. If the lock is left behind after a forced workflow termination, a maintainer must verify no claim workflow is active before clearing it; see [SWoC27 contribution automation](docs/swoc27-contribution-automation.md).
 - New issues receive the `SWoC27` label. Eligible issues also have exactly one of `Easy`, `Medium`, or `Hard`; unclear tasks are marked for maintainer review and cannot be claimed until classified.
-- Only the contributor assigned to the linked issue may submit the PR. Its description must contain exactly one closing reference (`Closes #123`, `Fixes #123`, or `Resolves #123`) to that open, eligible issue.
-- The automation rejects and closes PRs with a missing or invalid issue reference, an unassigned issue, or an author who does not match the assignee.
+- Add a closing reference for every issue resolved by the PR. The automation recognizes `Closes`, `Fixes`, and `Resolves` with either `#123` or `owner/repo#123`; unrelated issue mentions are not treated as closing references.
+- At least one linked SWoC27 issue must be open, claimed, and have exactly one confirmed difficulty, and the PR author must be assigned to at least one such issue. Invalid PRs are labeled and closed.
+- The PR automation synchronizes labels and assignees from all readable linked issues. See [SWoC27 contribution automation](docs/swoc27-contribution-automation.md) for metadata ownership, permissions, and cross-repository limitations.
 
 ## 📜 Code of Conduct
 
