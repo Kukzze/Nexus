@@ -161,6 +161,7 @@ Before adding a mapping, check [`package.json`](package.json) under `dependencie
   - `@codemirror/lang-json`
   - `@codemirror/lang-markdown` (handles Markdown and MDX)
   - `@codemirror/lang-python`
+  - `@codemirror/lang-yaml` (handles YAML and YML)
 - If the language requires a package not yet installed, install it using `npm`:
   ```bash
   npm install @codemirror/lang-<language>
@@ -194,7 +195,7 @@ const ext = filename.split(".").pop()?.toLowerCase();
 Contributors must account for how this extraction behaves:
 - **Case-Insensitive Normalization:** `.toLowerCase()` ensures uppercase or mixed-case extensions (such as `main.JS` or `index.TS`) match standard lowercase switch cases.
 - **Compound Extensions:** Filenames with compound extensions (such as `archive.tar.gz`) resolve to their trailing segment (e.g. `gz`). If an extension is not matched, it reaches `default`.
-- **Missing or Unsupported Extensions:** Filenames without extensions (such as `Dockerfile` or `plain-text`) or unknown extensions return an empty array `[]` in the `default` branch. CodeMirror treats an empty array `[]` as a no-op extension, allowing plain text editing without syntax errors.
+- **Missing or Unsupported Extensions:** YAML and YML are supported. Filenames without extensions (such as `Dockerfile` or `plain-text`) or with unknown extensions return an empty array `[]` in the `default` branch. CodeMirror treats an empty array `[]` as a no-op extension, allowing plain text editing without syntax errors.
 
 ### 6. Language-Specific Configuration Options
 Certain CodeMirror language packages accept configuration flags. For example, `@codemirror/lang-javascript` supports JSX and TypeScript parser modes:
