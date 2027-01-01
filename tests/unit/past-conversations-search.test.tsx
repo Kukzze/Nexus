@@ -78,12 +78,20 @@ describe("PastConversationsDialog clear search button", () => {
 
   it("keeps Enter and Space for itself", () => {
     search("conversation");
+    const aboveTheButton = vi.fn();
+    document.addEventListener("keydown", aboveTheButton);
 
     // fireEvent returns false once a handler prevents the default, and then the
     // browser would not press the button.
     expect(fireEvent.keyDown(clearButton()!, { key: "Enter" })).toBe(true);
     expect(fireEvent.keyDown(clearButton()!, { key: " " })).toBe(true);
     expect(fireEvent.keyUp(clearButton()!, { key: " " })).toBe(true);
+    expect(aboveTheButton).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(clearButton()!, { key: "ArrowDown" });
+    expect(aboveTheButton).toHaveBeenCalledTimes(1);
+
+    document.removeEventListener("keydown", aboveTheButton);
     expectUntouched();
   });
 

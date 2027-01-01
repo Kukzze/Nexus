@@ -204,9 +204,9 @@ export const PastConversationsDialog = ({
               className="absolute top-3 right-10 text-muted-foreground hover:text-foreground"
               onClick={handleClearSearch}
               onKeyDown={(e) => {
-                // Otherwise the command menu takes Enter and opens the
-                // highlighted conversation instead.
-                if (e.key === "Enter") e.stopPropagation();
+                // Both press this button. The command menu would take Enter
+                // and open the highlighted conversation instead.
+                if (e.key === "Enter" || e.key === " ") e.stopPropagation();
               }}
             >
               <XCircleIcon className="size-3.5" />
