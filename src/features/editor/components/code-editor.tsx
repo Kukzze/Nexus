@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react"
 import { EditorView, keymap } from "@codemirror/view";
-import { Annotation, Compartment, Transaction } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { history, indentWithTab } from "@codemirror/commands";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
@@ -31,6 +31,7 @@ interface Props {
   initialValue?: string;
   lineWrapping?: boolean;
   minimapEnabled?: boolean;
+  readOnly?: boolean;
   onChange: (value: string) => void;
   onSave?: () => void;
   conversationId?: Id<"conversations">;
@@ -46,6 +47,7 @@ export const CodeEditor = (props: Props) => {
   const initialValue = props.initialValue ?? "";
   const lineWrapping = props.lineWrapping ?? false;
   const minimapEnabled = props.minimapEnabled ?? true;
+  const readOnly = props.readOnly ?? false;
   const onChange = props.onChange;
   const onSave = props.onSave;
   const conversationId = props.conversationId;
@@ -56,7 +58,7 @@ export const CodeEditor = (props: Props) => {
   const viewIdentityRef = useRef<{ projectId: Id<"projects">; fileId: Id<"files"> } | null>(null);
   const wrapCompartmentRef = useRef<Compartment | null>(null);
   const minimapCompartmentRef = useRef<Compartment | null>(null);
-  const historyCompartmentRef = useRef<Compartment | null>(null);
+  const readOnlyCompartmentRef = useRef<Compartment | null>(null);
   const onSaveRef = useRef(onSave);
   const onSelectedCodeRef = useRef(onSelectedCode);
   const conversationIdRef = useRef(conversationId);
@@ -133,6 +135,14 @@ export const CodeEditor = (props: Props) => {
   }, [minimapEnabled]);
 
   useEffect(() => {
+    const view = viewRef.current;
+    const compartment = readOnlyCompartmentRef.current;
+    if (view && compartment) view.dispatch({ effects: compartment.reconfigure([
+      EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
+    ]) });
+  }, [readOnly]);
+
+  useEffect(() => {
     if (!editorRef.current) return;
 
     const wrapCompartment = new Compartment();
@@ -140,14 +150,8 @@ export const CodeEditor = (props: Props) => {
 
     const minimapCompartment = new Compartment();
     minimapCompartmentRef.current = minimapCompartment;
-    const historyCompartment = new Compartment();
-    historyCompartmentRef.current = historyCompartment;
-    let historyTimer: ReturnType<typeof setTimeout> | undefined;
-    const persistHistory = () => {
-      if (historyTimer !== undefined) clearTimeout(historyTimer);
-      historyTimer = undefined;
-      if (viewRef.current) saveEditorHistory(viewRef.current.state, projectId, fileId);
-    };
+    const readOnlyCompartment = new Compartment();
+    readOnlyCompartmentRef.current = readOnlyCompartment;
 
     const saveKeymap = keymap.of([
       {
@@ -163,8 +167,11 @@ export const CodeEditor = (props: Props) => {
       },
     ]);
 
-    const state = restoreEditorState(initialValue, [
-        historyCompartment.of(history({ minDepth: 50 })),
+    const view = new EditorView({
+      doc: initialValue,
+      parent: editorRef.current,
+      extensions: [
+        readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
         wrapCompartment.of(lineWrapping ? EditorView.lineWrapping : []),
         minimapCompartment.of(minimapEnabled ? minimap() : []),
         saveKeymap,
@@ -233,7 +240,7 @@ export const CodeEditor = (props: Props) => {
       viewIdentityRef.current = null;
       wrapCompartmentRef.current = null;
       minimapCompartmentRef.current = null;
-      historyCompartmentRef.current = null;
+      readOnlyCompartmentRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialValue, initial lineWrapping, and initial minimapEnabled are only used for initial setup
   }, [languageExtension, projectId, fileId]);
