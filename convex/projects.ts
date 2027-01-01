@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { verifyAuth } from "./auth";
-import { normalizeProjectName } from "../src/lib/project-name";
+import { releaseStorage } from "./storage";
 
 // Bounded batch sizes keep every deletion transaction well inside Convex limits.
 export const MESSAGE_BATCH_SIZE = 200;
@@ -378,6 +378,26 @@ export const deleteProject = mutation({
       });
       return { success: true, status: "deleting" as const };
     }
+
+    // 4. Delete all files for this project and their associated Convex storage
+    const files = await ctx.db
+      .query("files")
+      .withIndex("by_project", (q) => q.eq("projectId", args.id))
+      .collect();
+
+    for (const file of files) {
+      if (file.storageId) await releaseStorage(ctx, file.storageId, file._id);
+      await ctx.db.delete("files", file._id);
+    }
+
+    // 5. Delete the project record
+    await ctx.db.delete("projects", args.id);
+
+    // 6. All checkpoints together can be too large for this transaction. Without
+    // the project nobody can reach them, so they are deleted in the background.
+    await ctx.scheduler.runAfter(0, internal.checkpoints.purge, {
+      projectId: args.id,
+    });
 
     return { success: true };
   },
